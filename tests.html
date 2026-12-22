@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SwimGala Timer — Engine Unit Tests</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 24px; background: #f8fafc; color: #0f172a; }
+    h1 { margin-top: 0; }
+    .summary { padding: 14px 18px; border-radius: 8px; font-weight: 700; margin-bottom: 18px; }
+    .summary.pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .summary.fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .test-row { padding: 8px 12px; border-bottom: 1px solid #e2e8f0; background: #fff; display: flex; justify-content: space-between; gap: 12px; }
+    .test-row.fail { background: #fef2f2; color: #991b1b; }
+    .badge { font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+    .badge.pass { background: #dcfce7; color: #15803d; }
+    .badge.fail { background: #ef4444; color: #fff; }
+  </style>
+</head>
+<body>
+  <h1>SwimGala Timer — Scoring Engine Tests</h1>
+  <div id="summary" class="summary">Running tests...</div>
+  <div id="results"></div>
+
+  <script src="js/engine.js"></script>
+  <script>
+    (function () {
+      const E = window.GalaEngine;
+      const results = [];
+
+      function assertEqual(actual, expected, msg) {
+        if (actual !== expected) {
+          throw new Error(`${msg || 'Assertion failed'}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+        }
+      }
+
+      function test(name, fn) {
+        try {
+          fn();
+          results.push({ name, pass: true });
+        } catch (err) {
+          results.push({ name, pass: false, error: err.message });
+        }
+      }
+
+      function makeGala(overrides) {
+        return Object.assign(
+          {
+            id: 'g1',
+            name: 'Test Gala',
+            date: '2026-12-22',
+            laneCount: 6,
+            teams: [
+              { id: 't1', name: 'Alpha', color: '#111' },
+              { id: 't2', name: 'Beta', color: '#222' },
+              { id: 't3', name: 'Gamma', color: '#333' },
+              { id: 't4', name: 'Delta', color: '#444' },
+              { id: 't5', name: 'Epsilon', color: '#555' },
+              { id: 't6', name: 'Zeta', color: '#666' }
+            ],
+            laneAssignments: { '1': 't1', '2': 't2', '3': 't3', '4': 't4', '5': 't5', '6': 't6' },
+            settings: { scoringMode: 'move_up', tieMode: 'split' },
+            races: []
+          },
+          overrides || {}
+        );
+      }
+
+      // 1. Time parsing & formatting
+      test('Parses valid MM:SS.ms time correctly', () => {
+        const p = E.parseTime('01:05.25');
+        assertEqual(p.valid, true, 'valid');
+        assertEqual(p.ms, 65250, 'ms');
+        assertEqual(p.normalized, '01:05.25', 'normalized');
+      });
+
+      test('Normalizes single-digit minutes M:SS.ms', () => {
+        const p = E.parseTime('0:34.05');
+        assertEqual(p.valid, true, 'valid');
+        assertEqual(p.ms, 34050, 'ms');
+        assertEqual(p.normalized, '00:34.05', 'normalized');
+      });
+
+      test('Rejects invalid seconds >= 60, colon separator, and non-2-digit ms', () => {
+        assertEqual(E.parseTime('00:60.00').valid, false, 'sec 60');
+        assertEqual(E.parseTime('00:34:25').valid, false, 'colon before ms rejected');
+        assertEqual(E.parseTime('00:34:250').valid, false, 'legacy 3-digit colon rejected');
+        assertEqual(E.parseTime('00:34.250').valid, false, '3-digit ms rejected');
+        assertEqual(E.parseTime('00:34.5').valid, false, '1-digit ms rejected');
+        assertEqual(E.parseTime('00:34').valid, false, 'missing ms');
+        assertEqual(E.parseTime('00:00.00').valid, false, 'zero time');
+      });
+
+      // 2. Basic finishing order & points (6 entries)
+      test('Standard 6-lane race awards 6, 5, 4, 3, 2, 1 points', () => {
+        const gala = makeGala();
+        const race = {
+          id: 'r1',
+          number: 1,
+          stroke: 'Freestyle',
+          distance: '50m',
+          speedingTicketTime: '00:30.00',
+          entries: {
+            '1': { timeStr: '00:35.00', isNS: false, isDQ: false, dqReason: '' },
+            '2': { timeStr: '00:32.00', isNS: false, isDQ: false, dqReason: '' },
+            '3': { timeStr: '00:31.50', isNS: false, isDQ: false, dqReason: '' },
+            '4': { timeStr: '00:34.10', isNS: false, isDQ: false, dqReason: '' },
+            '5': { timeStr: '00:33.00', isNS: false, isDQ: false, dqReason: '' },
+            '6': { timeStr: '00:36.20', isNS: false, isDQ: false, dqReason: '' }
+          }
+        };
+        const rc = E.calculateRace(gala, race);
+        assertEqual(rc.entryCount, 6, 'entryCount');
+        assertEqual(rc.lanes[2].place, 1, 'Lane 3 is 1st');
+        assertEqual(rc.lanes[2].points, 6, 'Lane 3 gets 6 pts');
+        assertEqual(rc.lanes[1].place, 2, 'Lane 2 is 2nd');
+        assertEqual(rc.lanes[1].points, 5, 'Lane 2 gets 5 pts');
+        assertEqual(rc.lanes[4].place, 3, 'Lane 5 is 3rd');
+        assertEqual(rc.lanes[4].points, 4, 'Lane 5 gets 4 pts');
+        assertEqual(rc.lanes[5].place, 6, 'Lane 6 is 6th');
+        assertEqual(rc.lanes[5].points, 1, 'Lane 6 gets 1 pt');
+      });
+
+      // 3. Speeding Ticket strict faster-than & exact ST boundary
+      test('Speeding Ticket flags strictly faster time, allows exact ST time', () => {
+        const gala = makeGala();
+        const race = {
+          id: 'r2',
+          number: 2,
+          speedingTicketTime: '00:34.00',
+          entries: {
+            '1': { timeStr: '00:33.99', isNS: false, isDQ: false, dqReason: '' }, // ST
+            '2': { timeStr: '00:34.00', isNS: false, isDQ: false, dqReason: '' }, // Exact = NOT ST
+            '3': { timeStr: '00:35.00', isNS: false, isDQ: false, dqReason: '' },
+            '4': { timeStr: '00:36.00', isNS: false, isDQ: false, dqReason: '' },
+            '5': { timeStr: '00:37.00', isNS: false, isDQ: false, dqReason: '' },
+            '6': { timeStr: '00:38.00', isNS: false, isDQ: false, dqReason: '' }
+          }
+        };
+        const rc = E.calculateRace(gala, race);
+        assertEqual(rc.entryCount, 6, 'ST included in entries');
+        assertEqual(rc.lanes[0].isST, true, 'Lane 1 is ST');
+        assertEqual(rc.lanes[0].points, 0, 'Lane 1 ST gets 0 pts');
+        assertEqual(E.formatDeltaMs(rc.lanes[0].stDiffMs), '-00:00.01', 'ST diff formats as -00:00.01');
+        assertEqual(rc.lanes[1].isST, false, 'Lane 2 exact ST is valid');
+        assertEqual(rc.lanes[1].place, 1, 'Lane 2 is 1st');
+        assertEqual(rc.lanes[1].points, 6, 'Lane 2 gets 6 pts (entryCount)');
+        assertEqual(rc.lanes[2].place, 2, 'Lane 3 is 2nd');
+        assertEqual(rc.lanes[2].points, 5, 'Lane 3 gets 5 pts');
+      });
+
+      // 4. NS excluded from entries, DQ & ST included in entries and get 0 pts
+      test('NS excluded from entries; DQ & ST included in entries and receive 0 pts', () => {
+        const gala = makeGala();
+        const race = {
+          id: 'r3',
+          number: 3,
+          speedingTicketTime: '00:34.00',
+          entries: {
+            '1': { timeStr: '00:33.50', isNS: false, isDQ: false, dqReason: '' }, // ST
+            '2': { timeStr: '00:35.00', isNS: false, isDQ: true, dqReason: 'False start' }, // DQ
+            '3': { timeStr: '00:36.00', isNS: false, isDQ: false, dqReason: '' }, // 1st eligible -> 5 pts
+            '4': { timeStr: '00:37.00', isNS: false, isDQ: false, dqReason: '' }, // 2nd eligible -> 4 pts
+            '5': { timeStr: '00:38.00', isNS: false, isDQ: false, dqReason: '' }, // 3rd eligible -> 3 pts
+            '6': { timeStr: '', isNS: true, isDQ: false, dqReason: '' } // NS excluded!
+          }
+        };
+        const rc = E.calculateRace(gala, race);
+        assertEqual(rc.entryCount, 5, '5 entries (6 - 1 NS, incl 1 ST + 1 DQ)');
+        assertEqual(rc.nsCount, 1, '1 NS');
+        assertEqual(rc.lanes[0].points, 0, 'ST 0 pts');
+        assertEqual(rc.lanes[1].points, 0, 'DQ 0 pts');
+        assertEqual(rc.lanes[1].dqReason, 'False start', 'DQ reason preserved');
+        assertEqual(rc.lanes[2].place, 1, 'Lane 3 1st');
+        assertEqual(rc.lanes[2].points, 5, 'Lane 3 gets 5 pts');
+        assertEqual(rc.lanes[3].points, 4, 'Lane 4 gets 4 pts');
+        assertEqual(rc.lanes[4].points, 3, 'Lane 5 gets 3 pts');
+        assertEqual(rc.lanes[5].points, 0, 'NS 0 pts');
+      });
+
+      // 5. Ties split points properly
+      test('Exact time ties split place points cleanly', () => {
+        const gala = makeGala({ laneCount: 4, laneAssignments: { '1': 't1', '2': 't2', '3': 't3', '4': 't4' } });
+        const race = {
+          id: 'r4',
+          number: 4,
+          speedingTicketTime: '',
+          entries: {
+            '1': { timeStr: '00:40.00', isNS: false, isDQ: false, dqReason: '' },
+            '2': { timeStr: '00:40.00', isNS: false, isDQ: false, dqReason: '' },
+            '3': { timeStr: '00:41.00', isNS: false, isDQ: false, dqReason: '' },
+            '4': { timeStr: '00:42.00', isNS: false, isDQ: false, dqReason: '' }
+          }
+        };
+        const rc = E.calculateRace(gala, race);
+        assertEqual(rc.lanes[0].place, 1, 'L1 tied 1st');
+        assertEqual(rc.lanes[0].isTied, true, 'L1 isTied');
+        assertEqual(rc.lanes[0].points, 3.5, 'L1 gets (4+3)/2 = 3.5');
+        assertEqual(rc.lanes[1].points, 3.5, 'L2 gets 3.5');
+        assertEqual(rc.lanes[2].place, 3, 'L3 is 3rd');
+        assertEqual(rc.lanes[2].points, 2, 'L3 gets 2');
+      });
+
+      // 6. Judges order with ST, DQ & Discrepancy detection
+      test('Judges order applies ST/DQ and flags place & points discrepancies', () => {
+        const gala = makeGala({ laneCount: 4, laneAssignments: { '1': 't1', '2': 't2', '3': 't3', '4': 't4' } });
+        const race = {
+          id: 'r5',
+          number: 5,
+          speedingTicketTime: '00:34.00',
+          entries: {
+            '1': { timeStr: '00:33.00', isNS: false, isDQ: false, dqReason: '' }, // ST
+            '2': { timeStr: '00:35.10', isNS: false, isDQ: false, dqReason: '' }, // Time 1st -> 4 pts
+            '3': { timeStr: '00:35.20', isNS: false, isDQ: false, dqReason: '' }, // Time 2nd -> 3 pts
+            '4': { timeStr: '00:36.00', isNS: false, isDQ: false, dqReason: '' }  // Time 3rd -> 2 pts
+          },
+          judgesOrder: { '1': 1, '2': 3, '3': 2, '4': 4 } // Judges swap L2 & L3
+        };
+        const rc = E.calculateRace(gala, race);
+        assertEqual(rc.hasJudgesOrder, true, 'hasJudgesOrder');
+        assertEqual(rc.lanes[0].judgePoints, 0, 'ST lane still 0 pts under judges');
+        assertEqual(rc.lanes[2].judgePlace, 1, 'L3 is 1st by judges');
+        assertEqual(rc.lanes[2].judgePoints, 4, 'L3 gets 4 pts by judges');
+        assertEqual(rc.lanes[1].judgePlace, 2, 'L2 is 2nd by judges');
+        assertEqual(rc.lanes[1].judgePoints, 3, 'L2 gets 3 pts by judges');
+        assertEqual(rc.discrepancyCount, 2, '2 lanes flagged with discrepancy');
+        assertEqual(rc.lanes[1].hasDiscrepancy, true, 'L2 flagged');
+        assertEqual(rc.lanes[2].hasDiscrepancy, true, 'L3 flagged');
+        assertEqual(rc.lanes[3].hasDiscrepancy, false, 'L4 matches');
+      });
+
+      // 7. Editing times resolves discrepancy & updates running team totals
+      test('Updating race times recalculates ST, points, discrepancies, and team totals', () => {
+        const gala = makeGala({ laneCount: 4, laneAssignments: { '1': 't1', '2': 't2', '3': 't3', '4': 't4' } });
+        const race = {
+          id: 'r6',
+          number: 6,
+          speedingTicketTime: '00:34.00',
+          entries: {
+            '1': { timeStr: '00:35.20', isNS: false, isDQ: false, dqReason: '' },
+            '2': { timeStr: '00:35.10', isNS: false, isDQ: false, dqReason: '' },
+            '3': { timeStr: '00:36.00', isNS: false, isDQ: false, dqReason: '' },
+            '4': { timeStr: '00:37.00', isNS: false, isDQ: false, dqReason: '' }
+          },
+          judgesOrder: { '1': 1, '2': 2, '3': 3, '4': 4 }
+        };
+        gala.races = [race];
+
+        let gc = E.calculateGala(gala);
+        assertEqual(gc.raceResults['r6'].discrepancyCount, 2, 'Initially 2 discrepancies');
+        assertEqual(gc.teamStats['t1'].points, 3, 'Alpha initially 3 pts');
+        assertEqual(gc.teamStats['t2'].points, 4, 'Beta initially 4 pts');
+
+        // Edit Lane 1 time to 00:34.90
+        race.entries['1'].timeStr = '00:34.90';
+        gc = E.calculateGala(gala);
+        assertEqual(gc.raceResults['r6'].discrepancyCount, 0, 'Discrepancy resolved after time edit');
+        assertEqual(gc.teamStats['t1'].points, 4, 'Alpha updated to 4 pts');
+        assertEqual(gc.teamStats['t2'].points, 3, 'Beta updated to 3 pts');
+      });
+
+      // 8. Multiple lanes assigned to the same team sum into that team's running total
+      test('Multiple lanes assigned to the same team aggregate into team total', () => {
+        const gala = makeGala({
+          laneCount: 4,
+          teams: [
+            { id: 't1', name: 'Sharks', color: '#111' },
+            { id: 't2', name: 'Dolphins', color: '#222' }
+          ],
+          laneAssignments: { '1': 't1', '2': 't2', '3': 't1', '4': 't2' }
+        });
+        gala.races = [
+          {
+            id: 'r7',
+            number: 1,
+            speedingTicketTime: '',
+            entries: {
+              '1': { timeStr: '00:30.00', isNS: false, isDQ: false, dqReason: '' }, // 4 pts -> Sharks
+              '2': { timeStr: '00:31.00', isNS: false, isDQ: false, dqReason: '' }, // 3 pts -> Dolphins
+              '3': { timeStr: '00:32.00', isNS: false, isDQ: false, dqReason: '' }, // 2 pts -> Sharks
+              '4': { timeStr: '00:33.00', isNS: false, isDQ: false, dqReason: '' }  // 1 pt  -> Dolphins
+            }
+          }
+        ];
+        const gc = E.calculateGala(gala);
+        assertEqual(gc.teamStats['t1'].points, 6, 'Sharks total 4 + 2 = 6 pts');
+        assertEqual(gc.teamStats['t2'].points, 4, 'Dolphins total 3 + 1 = 4 pts');
+      });
+
+      const passed = results.filter((r) => r.pass).length;
+      const failed = results.length - passed;
+      const summaryEl = document.getElementById('summary');
+      summaryEl.className = 'summary ' + (failed === 0 ? 'pass' : 'fail');
+      summaryEl.textContent = `${passed} / ${results.length} tests passed` + (failed > 0 ? ` (${failed} failed)` : ' — All checks green!');
+
+      document.getElementById('results').innerHTML = results
+        .map(
+          (r) => `
+            <div class="test-row ${r.pass ? 'pass' : 'fail'}">
+              <div>
+                <strong>${r.name}</strong>
+                ${r.error ? `<div style="font-size:12px;margin-top:4px;">${r.error}</div>` : ''}
+              </div>
+              <span class="badge ${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'}</span>
+            </div>
+          `
+        )
+        .join('');
+      window.__TEST_SUMMARY__ = { total: results.length, passed, failed, results };
+    })();
+  </script>
+</body>
+</html>
