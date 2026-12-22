@@ -80,8 +80,24 @@
         assertEqual(p.normalized, '00:34.05', 'normalized');
       });
 
-      test('Rejects invalid seconds >= 60, colon separator, and non-2-digit ms', () => {
+      test('Parses separator-free digit shorthand (6, 5, 4, and 3 digits)', () => {
+        assertEqual(E.parseTime('012436').normalized, '01:24.36', '6 digits 012436');
+        assertEqual(E.parseTime('012436').ms, 84360, '6 digits ms');
+        assertEqual(E.parseTime('23546').normalized, '02:35.46', '5 digits 23546');
+        assertEqual(E.parseTime('23546').ms, 155460, '5 digits ms');
+        assertEqual(E.parseTime('3425').normalized, '00:34.25', '4 digits 3425');
+        assertEqual(E.parseTime('945').normalized, '00:09.45', '3 digits 945');
+        assertEqual(E.parseTime('34.25').normalized, '00:34.25', 'dot-only 34.25');
+        assertEqual(E.parseTime('124.36').normalized, '01:24.36', 'dot-only 124.36');
+        assertEqual(E.parseTime('1:2436').normalized, '01:24.36', 'colon-only 1:2436');
+      });
+
+      test('Rejects invalid seconds >= 60, colon separator, too few/many digits, and non-2-digit ms', () => {
         assertEqual(E.parseTime('00:60.00').valid, false, 'sec 60');
+        assertEqual(E.parseTime('017536').valid, false, 'shorthand sec 75');
+        assertEqual(E.parseTime('12').valid, false, 'too few digits');
+        assertEqual(E.parseTime('1234567').valid, false, 'too many digits');
+        assertEqual(E.parseTime('000000').valid, false, 'zero digits');
         assertEqual(E.parseTime('00:34:25').valid, false, 'colon before ms rejected');
         assertEqual(E.parseTime('00:34:250').valid, false, 'legacy 3-digit colon rejected');
         assertEqual(E.parseTime('00:34.250').valid, false, '3-digit ms rejected');

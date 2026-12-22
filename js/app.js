@@ -673,7 +673,16 @@
       });
     }
     if (rfCustomStroke) rfCustomStroke.addEventListener('input', (e) => (ui.raceForm.customStroke = e.target.value));
-    if (rfSt) rfSt.addEventListener('input', (e) => (ui.raceForm.speedingTicketTime = e.target.value));
+    if (rfSt) {
+      rfSt.addEventListener('input', (e) => (ui.raceForm.speedingTicketTime = e.target.value));
+      rfSt.addEventListener('blur', (e) => {
+        const parsed = E.parseTime(e.target.value);
+        if (parsed.valid && parsed.normalized) {
+          ui.raceForm.speedingTicketTime = parsed.normalized;
+          e.target.value = parsed.normalized;
+        }
+      });
+    }
 
     const cancelEditBtn = document.getElementById('btn-cancel-edit-race');
     if (cancelEditBtn) {
@@ -1029,7 +1038,7 @@
             <div class="card-header">
               <div>
                 <h1 class="card-title">Race #${race.number}: ${escapeHtml(E.formatRaceLabel(race))}</h1>
-                <div class="card-subtitle">Enter times in <strong>MM:SS.ms</strong> format (e.g. <span class="mono">00:34.25</span>) or type <span class="mono">NS</span>. Press Enter to move to next lane.</div>
+                <div class="card-subtitle">Enter times as <strong>MM:SS.ms</strong> (e.g. <span class="mono">00:34.25</span>), digits only (e.g. <span class="mono">23546</span> → <span class="mono">02:35.46</span>), or <span class="mono">NS</span>. Press Enter for next lane.</div>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <button class="btn btn-xs" id="btn-toggle-lane-overrides">${ui.showLaneOverrides ? 'Done Editing Lanes' : 'Override Lane Teams'}</button>
@@ -1196,10 +1205,22 @@
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
+          const laneNum = Number(e.target.dataset.timeInput);
+          const entry = ensureEntry(race, laneNum);
+          const parsed = E.parseTime(entry.timeStr);
+          if (parsed.valid && parsed.normalized && parsed.normalized !== entry.timeStr) {
+            entry.timeStr = parsed.normalized;
+            e.target.value = parsed.normalized;
+            persist();
+            updateRaceRowVisuals(gala, race, prefix);
+            if (onAfterLiveUpdate) onAfterLiveUpdate();
+          }
           const next = timeInputs.slice(idx + 1).find((el) => !el.disabled);
           if (next) {
             next.focus();
             next.select();
+          } else {
+            e.target.blur();
           }
         }
       });
@@ -1382,6 +1403,12 @@
           updateRaceRowVisuals(gala, race, 'cap');
         } else {
           showToast('Speeding Ticket: ' + parsed.error, 'error');
+        }
+      });
+      stInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.target.blur();
         }
       });
     }
@@ -1732,11 +1759,18 @@
           const parsed = E.parseTime(e.target.value);
           if (parsed.valid) {
             selectedRace.speedingTicketTime = parsed.normalized;
+            e.target.value = parsed.normalized;
             persist();
             showToast('Speeding Ticket updated — recalculated', 'success');
             render();
           } else {
             showToast('Speeding Ticket: ' + parsed.error, 'error');
+          }
+        });
+        stEdit.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.target.blur();
           }
         });
       }

@@ -54,7 +54,17 @@
   ];
 
   /**
-   * Parse time string in MM:SS.ms (minutes:seconds.2-digit-ms) format.
+   * Parse time string in MM:SS.ms format OR separator-free digit shorthand.
+   * Accepted formats:
+   * - Full/short standard: MM:SS.ms or M:SS.ms (e.g. "01:24.36", "0:34.05")
+   * - Pure digits (3–6 digits, right-to-left MM SS ms):
+   *     "012436" -> "01:24.36"
+   *     "23546"  -> "02:35.46"
+   *     "3425"   -> "00:34.25"
+   *     "945"    -> "00:09.45"
+   * - Partial separators:
+   *     "34.25" / "9.85" / "124.36" -> "00:34.25" / "00:09.85" / "01:24.36"
+   *     "1:2436" / "01:2436"        -> "01:24.36"
    * Returns { valid: boolean, ms: number|null, normalized: string, error: string|null }.
    */
   function parseTime(input) {
@@ -66,29 +76,107 @@
       return { valid: true, ms: null, normalized: '', error: null };
     }
 
-    const colonParts = raw.split(':');
-    if (colonParts.length !== 2) {
+    let minStr = '';
+    let secStr = '';
+    let fracStr = '';
+
+    // Case 1: Pure digits without ":" or "." (e.g. 012436 -> 01:24.36, 23546 -> 02:35.46, 3425 -> 00:34.25)
+    if (/^\d+$/.test(raw)) {
+      if (raw.length < 3) {
+        return {
+          valid: false,
+          ms: null,
+          normalized: raw,
+          error: 'Enter MM:SS.ms (e.g. 01:24.36) or 3–6 digits (e.g. 3425, 23546, 012436)'
+        };
+      }
+      if (raw.length > 6) {
+        return {
+          valid: false,
+          ms: null,
+          normalized: raw,
+          error: 'Too many digits — enter up to 6 digits (e.g. 012436 or 23546)'
+        };
+      }
+      const padded = raw.padStart(6, '0');
+      minStr = padded.slice(0, 2);
+      secStr = padded.slice(2, 4);
+      fracStr = padded.slice(4, 6);
+    } else if (raw.includes(':')) {
+      const colonParts = raw.split(':');
+      if (colonParts.length !== 2) {
+        return {
+          valid: false,
+          ms: null,
+          normalized: raw,
+          error: 'Use MM:SS.ms format with "." before milliseconds (e.g. 01:24.36)'
+        };
+      }
+
+      minStr = colonParts[0].trim();
+      const rest = colonParts[1].trim();
+
+      if (rest.includes('.')) {
+        const secDotParts = rest.split('.');
+        if (secDotParts.length !== 2) {
+          return {
+            valid: false,
+            ms: null,
+            normalized: raw,
+            error: 'Separate seconds and milliseconds with a single "." (e.g. 01:24.36)'
+          };
+        }
+        secStr = secDotParts[0].trim();
+        fracStr = secDotParts[1].trim();
+      } else if (/^\d{4}$/.test(rest)) {
+        // Shorthand like "1:2436" -> "01:24.36"
+        secStr = rest.slice(0, 2);
+        fracStr = rest.slice(2, 4);
+      } else {
+        return {
+          valid: false,
+          ms: null,
+          normalized: raw,
+          error: 'Separate seconds and milliseconds with a dot (e.g. 00:34.25)'
+        };
+      }
+    } else if (raw.includes('.')) {
+      // Shorthand without colon: "34.25" -> "00:34.25", "9.85" -> "00:09.85", "124.36" -> "01:24.36"
+      const dotParts = raw.split('.');
+      if (dotParts.length !== 2) {
+        return {
+          valid: false,
+          ms: null,
+          normalized: raw,
+          error: 'Use MM:SS.ms format (e.g. 00:34.25)'
+        };
+      }
+      const leftDigits = dotParts[0].trim();
+      fracStr = dotParts[1].trim();
+
+      if (!/^\d{1,4}$/.test(leftDigits)) {
+        return {
+          valid: false,
+          ms: null,
+          normalized: raw,
+          error: 'Invalid minutes/seconds before "." (e.g. 34.25 or 01:24.36)'
+        };
+      }
+      if (leftDigits.length <= 2) {
+        minStr = '00';
+        secStr = leftDigits;
+      } else {
+        minStr = leftDigits.slice(0, leftDigits.length - 2);
+        secStr = leftDigits.slice(-2);
+      }
+    } else {
       return {
         valid: false,
         ms: null,
         normalized: raw,
-        error: 'Use MM:SS.ms format (e.g. 00:34.25)'
+        error: 'Use MM:SS.ms (e.g. 01:24.36) or digits only (e.g. 23546, 012436)'
       };
     }
-
-    const minStr = colonParts[0].trim();
-    const secDotParts = colonParts[1].trim().split('.');
-    if (secDotParts.length !== 2) {
-      return {
-        valid: false,
-        ms: null,
-        normalized: raw,
-        error: 'Separate seconds and milliseconds with a dot (e.g. 00:34.25)'
-      };
-    }
-
-    const secStr = secDotParts[0].trim();
-    const fracStr = secDotParts[1].trim();
 
     if (!/^\d{1,2}$/.test(minStr)) {
       return {
