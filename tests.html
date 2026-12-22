@@ -148,8 +148,8 @@
         assertEqual(rc.lanes[2].points, 5, 'Lane 3 gets 5 pts');
       });
 
-      // 4. NS excluded from entries, DQ & ST included in entries and get 0 pts
-      test('NS excluded from entries; DQ & ST included in entries and receive 0 pts', () => {
+      // 4. ST, DQ & NS all included in lane totals and receive 0 pts
+      test('ST, DQ & NS are all included in lane totals and receive 0 pts (6-lane race -> 1st gets 6 pts)', () => {
         const gala = makeGala();
         const race = {
           id: 'r3',
@@ -158,23 +158,70 @@
           entries: {
             '1': { timeStr: '00:33.50', isNS: false, isDQ: false, dqReason: '' }, // ST
             '2': { timeStr: '00:35.00', isNS: false, isDQ: true, dqReason: 'False start' }, // DQ
-            '3': { timeStr: '00:36.00', isNS: false, isDQ: false, dqReason: '' }, // 1st eligible -> 5 pts
-            '4': { timeStr: '00:37.00', isNS: false, isDQ: false, dqReason: '' }, // 2nd eligible -> 4 pts
-            '5': { timeStr: '00:38.00', isNS: false, isDQ: false, dqReason: '' }, // 3rd eligible -> 3 pts
-            '6': { timeStr: '', isNS: true, isDQ: false, dqReason: '' } // NS excluded!
+            '3': { timeStr: '00:36.00', isNS: false, isDQ: false, dqReason: '' }, // 1st eligible -> 6 pts
+            '4': { timeStr: '00:37.00', isNS: false, isDQ: false, dqReason: '' }, // 2nd eligible -> 5 pts
+            '5': { timeStr: '00:38.00', isNS: false, isDQ: false, dqReason: '' }, // 3rd eligible -> 4 pts
+            '6': { timeStr: '', isNS: true, isDQ: false, dqReason: '' } // NS included in lane total!
           }
         };
         const rc = E.calculateRace(gala, race);
-        assertEqual(rc.entryCount, 5, '5 entries (6 - 1 NS, incl 1 ST + 1 DQ)');
+        assertEqual(rc.entryCount, 6, '6 lanes total (incl 1 ST, 1 DQ, 1 NS)');
         assertEqual(rc.nsCount, 1, '1 NS');
         assertEqual(rc.lanes[0].points, 0, 'ST 0 pts');
         assertEqual(rc.lanes[1].points, 0, 'DQ 0 pts');
         assertEqual(rc.lanes[1].dqReason, 'False start', 'DQ reason preserved');
         assertEqual(rc.lanes[2].place, 1, 'Lane 3 1st');
-        assertEqual(rc.lanes[2].points, 5, 'Lane 3 gets 5 pts');
-        assertEqual(rc.lanes[3].points, 4, 'Lane 4 gets 4 pts');
-        assertEqual(rc.lanes[4].points, 3, 'Lane 5 gets 3 pts');
+        assertEqual(rc.lanes[2].points, 6, 'Lane 3 gets 6 pts');
+        assertEqual(rc.lanes[3].points, 5, 'Lane 4 gets 5 pts');
+        assertEqual(rc.lanes[4].points, 4, 'Lane 5 gets 4 pts');
         assertEqual(rc.lanes[5].points, 0, 'NS 0 pts');
+      });
+
+      // 4b. 8-lane gala gives 8 points to fastest eligible swimmer regardless of ST/DQ/NS
+      test('8-lane gala awards 8 points to fastest eligible time regardless of ST, DQ, and NS', () => {
+        const gala = makeGala({
+          laneCount: 8,
+          teams: [
+            { id: 't1', name: 'T1', color: '#111' },
+            { id: 't2', name: 'T2', color: '#222' },
+            { id: 't3', name: 'T3', color: '#333' },
+            { id: 't4', name: 'T4', color: '#444' },
+            { id: 't5', name: 'T5', color: '#555' },
+            { id: 't6', name: 'T6', color: '#666' },
+            { id: 't7', name: 'T7', color: '#777' },
+            { id: 't8', name: 'T8', color: '#888' }
+          ],
+          laneAssignments: {
+            '1': 't1', '2': 't2', '3': 't3', '4': 't4',
+            '5': 't5', '6': 't6', '7': 't7', '8': 't8'
+          }
+        });
+        const race = {
+          id: 'r8lane',
+          number: 1,
+          speedingTicketTime: '00:32.00',
+          entries: {
+            '1': { timeStr: '00:31.20', isNS: false, isDQ: false, dqReason: '' }, // ST -> 0
+            '2': { timeStr: '00:34.00', isNS: false, isDQ: true, dqReason: 'False start' }, // DQ -> 0
+            '3': { timeStr: '', isNS: true, isDQ: false, dqReason: '' }, // NS -> 0
+            '4': { timeStr: '', isNS: true, isDQ: false, dqReason: '' }, // NS -> 0
+            '5': { timeStr: '00:35.00', isNS: false, isDQ: false, dqReason: '' }, // 1st -> 8 pts
+            '6': { timeStr: '00:36.00', isNS: false, isDQ: false, dqReason: '' }, // 2nd -> 7 pts
+            '7': { timeStr: '00:37.00', isNS: false, isDQ: false, dqReason: '' }, // 3rd -> 6 pts
+            '8': { timeStr: '00:38.00', isNS: false, isDQ: false, dqReason: '' }  // 4th -> 5 pts
+          }
+        };
+        const rc = E.calculateRace(gala, race);
+        assertEqual(rc.entryCount, 8, '8 lanes total');
+        assertEqual(rc.lanes[4].place, 1, 'Lane 5 is 1st');
+        assertEqual(rc.lanes[4].points, 8, 'Lane 5 gets 8 pts');
+        assertEqual(rc.lanes[5].points, 7, 'Lane 6 gets 7 pts');
+        assertEqual(rc.lanes[6].points, 6, 'Lane 7 gets 6 pts');
+        assertEqual(rc.lanes[7].points, 5, 'Lane 8 gets 5 pts');
+        assertEqual(rc.lanes[0].points, 0, 'ST gets 0');
+        assertEqual(rc.lanes[1].points, 0, 'DQ gets 0');
+        assertEqual(rc.lanes[2].points, 0, 'NS gets 0');
+        assertEqual(rc.lanes[3].points, 0, 'NS gets 0');
       });
 
       // 5. Ties split points properly

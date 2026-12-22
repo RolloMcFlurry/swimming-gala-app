@@ -324,7 +324,7 @@
               if (rc.discrepancyCount > 0) {
                 statusBadge = `<span class="badge badge-discrepancy">${rc.discrepancyCount} Discrepancy</span>`;
               } else if (rc.isComplete) {
-                statusBadge = `<span class="badge badge-ok">Complete (${rc.entryCount} entries)</span>`;
+                statusBadge = `<span class="badge badge-ok">Complete (${rc.entryCount} lanes)</span>`;
               } else if (rc.hasAnyData) {
                 statusBadge = `<span class="badge badge-info">In Progress</span>`;
               }
@@ -382,10 +382,10 @@
               <div class="field">
                 <label for="setup-scoring-mode">DQ / Speeding Ticket Ranking Rule</label>
                 <select id="setup-scoring-mode" class="select">
-                  <option value="move_up" ${(gala.settings && gala.settings.scoringMode) !== 'forfeit_slot' ? 'selected' : ''}>Standard: Eligible swimmers move up (1st eligible gets N pts)</option>
+                  <option value="move_up" ${(gala.settings && gala.settings.scoringMode) !== 'forfeit_slot' ? 'selected' : ''}>Standard: Eligible swimmers move up (1st gets total lanes pts)</option>
                   <option value="forfeit_slot" ${(gala.settings && gala.settings.scoringMode) === 'forfeit_slot' ? 'selected' : ''}>Forfeit slot: DQ/ST forfeit their finishing slot points</option>
                 </select>
-                <span class="field-hint">Total entries always includes DQ &amp; ST swimmers and excludes NS.</span>
+                <span class="field-hint">Lane totals include ST, DQ, and NS (e.g. 8 lanes → 1st gets 8 pts regardless of ST/DQ/NS).</span>
               </div>
               <div class="field">
                 <label for="setup-tie-mode">Dead Heat (Tie) Points</label>
@@ -950,7 +950,7 @@
               <div class="flag-group">
                 <button type="button" class="flag-btn ${lane.isNS ? 'ns-active' : ''}" data-toggle-ns="${lane.lane}" ${
                   disabledLane ? 'disabled' : ''
-                } title="Mark as Non Starter (excluded from entries)">NS</button>
+                } title="Mark as Non Starter (0 points; still counted in lane total)">NS</button>
                 <button type="button" class="flag-btn ${lane.isDQ ? 'dq-active' : ''}" data-toggle-dq="${lane.lane}" ${
                   lane.isNS || disabledLane ? 'disabled' : ''
                 } title="Flag as Disqualified (0 points, enter reason)">DQ</button>
@@ -1048,8 +1048,8 @@
                 )}" placeholder="None" title="Edit Speeding Ticket time (MM:SS.ms)" />
               </span>
               <span class="meta-chip" id="capture-entries-chip">
-                Entries: <strong>${rc.entryCount}</strong>
-                ${rc.nsCount > 0 ? `<span class="muted">(${rc.nsCount} NS excluded)</span>` : ''}
+                Lanes: <strong>${rc.entryCount}</strong>
+                ${rc.nsCount > 0 ? `<span class="muted">(incl. ${rc.nsCount} NS)</span>` : ''}
               </span>
               <span class="meta-chip" id="capture-flags-chip">
                 ST: <strong>${rc.stCount}</strong> · DQ: <strong>${rc.dqCount}</strong>
@@ -1099,8 +1099,8 @@
     // Update meta chips if present
     const entriesChip = document.getElementById('capture-entries-chip');
     if (entriesChip) {
-      entriesChip.innerHTML = `Entries: <strong>${rc.entryCount}</strong> ${
-        rc.nsCount > 0 ? `<span class="muted">(${rc.nsCount} NS excluded)</span>` : ''
+      entriesChip.innerHTML = `Lanes: <strong>${rc.entryCount}</strong> ${
+        rc.nsCount > 0 ? `<span class="muted">(incl. ${rc.nsCount} NS)</span>` : ''
       }`;
     }
     const flagsChip = document.getElementById('capture-flags-chip');
@@ -1433,7 +1433,7 @@
                 <button class="race-list-item ${r.id === ui.judgesRaceId ? 'active' : ''}" data-select-judges-race="${escapeHtml(r.id)}">
                   <div style="min-width:0;">
                     <div class="race-list-title">Race #${r.number}: ${escapeHtml(E.formatRaceLabel(r))}</div>
-                    <div class="race-list-sub">${rc.entryCount} entries · ST ${escapeHtml(r.speedingTicketTime || 'None')}</div>
+                    <div class="race-list-sub">${rc.entryCount} lanes · ST ${escapeHtml(r.speedingTicketTime || 'None')}</div>
                   </div>
                   ${badge}
                 </button>
@@ -1566,7 +1566,7 @@
         const discrepancyCell = !rc.hasJudgesOrder
           ? `<span class="muted small">—</span>`
           : lane.isNS
-          ? `<span class="muted small">Excluded</span>`
+          ? `<span class="muted small">NS (0 pts)</span>`
           : lane.hasDiscrepancy
           ? `<div>
               <span class="badge badge-discrepancy">Discrepancy</span>
@@ -1628,7 +1628,7 @@
               <h1 class="card-title">Race #${selectedRace.number}: ${escapeHtml(E.formatRaceLabel(selectedRace))}</h1>
               <div class="card-subtitle">
                 Speeding Ticket: <strong class="mono">${escapeHtml(selectedRace.speedingTicketTime || 'None')}</strong> ·
-                Entries: <strong>${rc.entryCount}</strong> (incl. ${rc.stCount} ST, ${rc.dqCount} DQ; excl. ${rc.nsCount} NS)
+                Lanes: <strong>${rc.entryCount}</strong> (incl. ${rc.stCount} ST, ${rc.dqCount} DQ, ${rc.nsCount} NS)
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">

@@ -117,7 +117,7 @@
           '3': { timeStr: '00:33.65', isNS: false, isDQ: false, dqReason: '' }, // ST! Faster than 00:34.00
           '4': { timeStr: '00:37.91', isNS: false, isDQ: false, dqReason: '' },
           '5': { timeStr: '00:35.89', isNS: false, isDQ: false, dqReason: '' },
-          '6': { timeStr: '', isNS: true, isDQ: false, dqReason: '' } // NS -> 5 entries
+          '6': { timeStr: '', isNS: true, isDQ: false, dqReason: '' } // NS (0 pts, still counted in 6-lane total)
         },
         judgesOrder: {
           '1': 4,

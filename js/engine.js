@@ -221,10 +221,11 @@
    * Each item has { lane, sortValue, eligible }.
    *
    * Scoring Modes:
-   * - 'move_up' (default, standard UK Speeding Ticket gala rule):
-   *     ST and DQ lanes get 0 points and no scoring rank.
+   * - 'move_up' (default, standard Speeding Ticket gala rule):
+   *     ST, DQ, and NS lanes get 0 points and no scoring rank, but all
+   *     participating lanes (including ST, DQ, and NS) count toward `laneTotal`.
    *     Eligible lanes are ranked 1st, 2nd, 3rd... by sortValue ascending.
-   *     1st eligible gets `entryCount` points, 2nd gets `entryCount - 1`, etc.
+   *     1st eligible gets `laneTotal` points, 2nd gets `laneTotal - 1`, etc.
    * - 'forfeit_slot':
    *     All lanes with a sortValue are ordered 1st..N; ST/DQ lanes occupy their
    *     finishing slot (forfeiting those points -> 0 pts), while eligible lanes
@@ -234,12 +235,12 @@
    * - 'split' (default): tied places split the sum of points for the spanned places.
    * - 'equal': tied places all receive the top place's points.
    */
-  function computePlacesAndPoints(items, entryCount, options) {
+  function computePlacesAndPoints(items, laneTotal, options) {
     const scoringMode = (options && options.scoringMode) || 'move_up';
     const tieMode = (options && options.tieMode) || 'split';
     const result = {}; // lane -> { place, points, isTied }
 
-    if (entryCount <= 0) {
+    if (laneTotal <= 0) {
       return result;
     }
 
@@ -264,12 +265,12 @@
 
       let groupPoints;
       if (tieMode === 'equal') {
-        groupPoints = Math.max(0, entryCount - (place - 1));
+        groupPoints = Math.max(0, laneTotal - (place - 1));
       } else {
         // Split points across places [place .. place + tiedGroup.length - 1]
         let sumPts = 0;
         for (let p = place; p < place + tiedGroup.length; p++) {
-          sumPts += Math.max(0, entryCount - (p - 1));
+          sumPts += Math.max(0, laneTotal - (p - 1));
         }
         groupPoints = Math.round((sumPts / tiedGroup.length) * 100) / 100;
       }
@@ -301,7 +302,7 @@
   /**
    * Calculate full results for a single race:
    * - Per-lane parsed time, ST flag, DQ flag, NS flag
-   * - Entry count (includes ST and DQ, excludes NS and unassigned empty lanes)
+   * - Lane total / entry count (includes ST, DQ, and NS; excludes unassigned empty lanes)
    * - Timekeeper finishing order and points
    * - Judges finishing order, ST/DQ-adjusted points, and discrepancy analysis
    */
@@ -388,8 +389,9 @@
       });
     }
 
-    // Count entries: includes DQs and STs, excludes NS (and unassigned blank lanes)
-    const entryCount = lanes.filter((l) => l.isEntry).length;
+    // Lane total includes ST, DQ, and NS (all participating lanes in the race)
+    const entryCount = lanes.filter((l) => l.isParticipating).length;
+    const starterCount = lanes.filter((l) => l.isEntry).length;
     const nsCount = lanes.filter((l) => l.isParticipating && l.isNS).length;
     const dqCount = lanes.filter((l) => l.isEntry && l.isDQ).length;
     const stCount = lanes.filter((l) => l.isEntry && l.isST).length;
@@ -548,6 +550,7 @@
       stValid: stParsed.valid,
       stError: stParsed.error,
       entryCount,
+      starterCount,
       nsCount,
       dqCount,
       stCount,
